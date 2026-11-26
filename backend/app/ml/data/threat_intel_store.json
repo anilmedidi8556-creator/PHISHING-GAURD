@@ -1,0 +1,30 @@
+{
+  "malicious_domains": [
+    {
+      "id": "7d6070701b06a637",
+      "type": "domain",
+      "value": "malicious-test-example-999.com",
+      "confidence": 0.95,
+      "source": "test-source",
+      "metadata": {},
+      "created_at": "2026-11-14T06:39:06.363974+00:00",
+      "federated": false
+    },
+    {
+      "id": "0216b25d4193bd5e",
+      "type": "domain",
+      "value": "lookup-test-domain-999.com",
+      "confidence": 0.9,
+      "source": "test",
+      "metadata": {},
+      "created_at": "2026-11-14T06:39:06.367168+00:00",
+      "federated": false
+    }
+  ],
+  "malicious_urls": [],
+  "malicious_hashes": [],
+  "phishing_campaigns": [],
+  "contributors": [],
+  "last_updated": "2026-11-14T06:39:06.367185+00:00",
+  "version": "1.0.0"
+}

@@ -1,0 +1,134 @@
+services:
+  # ─── PostgreSQL ───────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: phishguard_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: phishguard_db
+      POSTGRES_USER: phishguard
+      POSTGRES_PASSWORD: phishguard_pass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U phishguard -d phishguard_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Mailpit (local email testing) ────────────────────────────────────────
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: phishguard_mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # Web UI
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+
+  # ─── Backend (FastAPI) ─────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: phishguard_backend
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://phishguard:phishguard_pass@postgres:5432/phishguard_db
+      MAILPIT_API_URL: http://mailpit:8025
+      SECRET_KEY: ${SECRET_KEY:-phishguard-dev-secret-key-change-in-production-long-random}
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 60
+      REFRESH_TOKEN_EXPIRE_DAYS: 7
+      FRONTEND_URL: http://localhost:5173
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    volumes:
+      - ./backend:/app
+    command: >
+      sh -c "
+        alembic upgrade head &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      "
+
+  # ─── Frontend (React/Vite) ─────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: phishguard_frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      VITE_API_URL: http://localhost:8000/api/v1
+      VITE_BACKEND_URL: http://backend:8000
+
+  # ─── Phase 4 — Federated Learning Clients (Optional Distributed Mode) ─────
+  fl_client_org_a:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: phishguard_fl_client_org_a
+    profiles: ["federated"]
+    restart: "no"
+    depends_on:
+      - backend
+    environment:
+      ORG_NAME: organisation_a
+      SERVER_ADDRESS: backend:8080
+    volumes:
+      - ./backend/app/ml/federated/client_data/organisation_a:/data:ro
+    command: python -c "print('Organisation A FL Client initialized. Data mounted at /data.')"
+
+  fl_client_org_b:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: phishguard_fl_client_org_b
+    profiles: ["federated"]
+    restart: "no"
+    depends_on:
+      - backend
+    environment:
+      ORG_NAME: organisation_b
+      SERVER_ADDRESS: backend:8080
+    volumes:
+      - ./backend/app/ml/federated/client_data/organisation_b:/data:ro
+    command: python -c "print('Organisation B FL Client initialized. Data mounted at /data.')"
+
+  fl_client_org_c:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: phishguard_fl_client_org_c
+    profiles: ["federated"]
+    restart: "no"
+    depends_on:
+      - backend
+    environment:
+      ORG_NAME: organisation_c
+      SERVER_ADDRESS: backend:8080
+    volumes:
+      - ./backend/app/ml/federated/client_data/organisation_c:/data:ro
+    command: python -c "print('Organisation C FL Client initialized. Data mounted at /data.')"
+
+volumes:
+  postgres_data:

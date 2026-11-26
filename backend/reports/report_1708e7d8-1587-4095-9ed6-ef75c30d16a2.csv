@@ -1,0 +1,11 @@
+PHISHGUARD AI — PHASE 6 EMPIRICAL EVALUATION REPORT
+Generated At,2026-11-15T04:24:26.504537+00:00
+
+--- EVALUATION METRICS ---
+Experiment ID,Task,Metric Name,Metric Value,Split,Round Number
+
+--- SECURITY VERIFICATION TEST RESULTS ---
+Category,Test Name,Passed,Severity,Description,Actual Behaviour
+
+--- PERFORMANCE & BENCHMARK RESULTS ---
+Endpoint,Operation,Samples,Avg (ms),Median P50 (ms),P95 (ms),Min (ms),Max (ms),Throughput (RPS)
