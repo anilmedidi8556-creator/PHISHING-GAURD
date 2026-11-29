@@ -18,12 +18,15 @@ from app.services.attachment_detector.validator import (
 )
 from app.services.attachment_detector.inspector import scan_attachment
 
-try:
-    import numpy as np
-    from app.services.federated.flower_server import validate_parameters
-    FED_AVAILABLE = True
-except ImportError:
-    FED_AVAILABLE = False
+import numpy as np
+
+def _get_federated_validator():
+    """Lazily import parameter validator to avoid loading Flower/PyTorch during server startup."""
+    try:
+        from app.services.federated.flower_server import validate_parameters
+        return validate_parameters
+    except (ImportError, Exception):
+        return None
 
 
 class SecurityTester:
@@ -185,7 +188,8 @@ class SecurityTester:
             })
 
         # ── 3. Federated Learning Defenses ───────────────────────────────────────
-        if FED_AVAILABLE:
+        validate_parameters = _get_federated_validator()
+        if validate_parameters is not None:
             # Test 3.1: Non-Finite (NaN / Inf) Parameter Injection
             try:
                 nan_weights = [np.array([1.0, 2.0, np.nan, 4.0]), np.array([0.5, 0.5])]

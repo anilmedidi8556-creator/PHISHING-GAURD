@@ -1,4 +1,6 @@
 import os
+import json
+import logging
 import time
 import hashlib
 import joblib
@@ -23,6 +25,7 @@ from app.services.email_detector.classifier import NUMERIC_FEATURE_KEYS, email_c
 from app.services.url_detector.extractor import extract_url_features
 from app.services.url_detector.classifier import URL_FEATURE_KEYS, url_classifier
 
+logger = logging.getLogger(__name__)
 
 ARTIFACTS_DIR = os.path.join(os.path.dirname(__file__), "..", "ml", "artifacts")
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "ml", "data")
@@ -166,6 +169,43 @@ def train_email_phishing_model(
     }
     joblib.dump(bundle, artifact_path)
 
+    # Save zero-DLL policy-safe weights bundle in sync
+    try:
+        weights_filename = "email_phishing_model_weights.json"
+        weights_path = os.path.join(ARTIFACTS_DIR, weights_filename)
+        vocab_clean = {k: int(v) for k, v in vectorizer.vocabulary_.items()}
+        n_text = X_train_text.shape[1]
+
+        coef_text = []
+        coef_num = []
+        intercept_val = 0.0
+        if hasattr(model, "coef_"):
+            coef_text = [float(x) for x in model.coef_[0][:n_text]]
+            coef_num = [float(x) for x in model.coef_[0][n_text:]]
+            intercept_val = float(model.intercept_[0])
+        elif hasattr(model, "feature_importances_"):
+            coef_text = [float(x) for x in model.feature_importances_[:n_text]]
+            coef_num = [float(x) for x in model.feature_importances_[n_text:]]
+            intercept_val = 0.0
+
+        weights_bundle = {
+            "version": version,
+            "algorithm": algorithm,
+            "numeric_feature_keys": NUMERIC_FEATURE_KEYS,
+            "vocabulary": vocab_clean,
+            "idf": [float(x) for x in vectorizer.idf_],
+            "coef_text": coef_text,
+            "coef_numeric": coef_num,
+            "intercept": intercept_val,
+            "accuracy": float(metrics.get("accuracy", 1.0)),
+            "created_at": bundle["created_at"],
+        }
+        with open(weights_path, "w", encoding="utf-8") as f:
+            json.dump(weights_bundle, f)
+        email_classifier.weights = weights_bundle
+    except Exception as we:
+        logger.warning(f"Could not export policy-safe email weights: {we}")
+
     # Update active singleton
     email_classifier.model = model
     email_classifier.vectorizer = vectorizer
@@ -275,6 +315,36 @@ def train_url_detection_model(
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     joblib.dump(bundle, artifact_path)
+
+    # Save zero-DLL policy-safe weights bundle in sync
+    try:
+        weights_filename = "url_detection_model_weights.json"
+        weights_path = os.path.join(ARTIFACTS_DIR, weights_filename)
+        coef_vals = []
+        intercept_val = 0.0
+        if hasattr(model, "coef_"):
+            coef_vals = [float(x) for x in model.coef_[0]]
+            intercept_val = float(model.intercept_[0])
+        elif hasattr(model, "feature_importances_"):
+            coef_vals = [float(x) for x in model.feature_importances_]
+            intercept_val = 0.0
+
+        weights_bundle = {
+            "version": version,
+            "algorithm": algorithm,
+            "url_feature_keys": URL_FEATURE_KEYS,
+            "scaler_mean": [float(x) for x in scaler.mean_] if scaler and hasattr(scaler, "mean_") else [],
+            "scaler_scale": [float(x) for x in scaler.scale_] if scaler and hasattr(scaler, "scale_") else [],
+            "coef": coef_vals,
+            "intercept": intercept_val,
+            "accuracy": float(metrics.get("accuracy", 1.0)),
+            "created_at": bundle["created_at"],
+        }
+        with open(weights_path, "w", encoding="utf-8") as f:
+            json.dump(weights_bundle, f)
+        url_classifier.weights = weights_bundle
+    except Exception as we:
+        logger.warning(f"Could not export policy-safe url weights: {we}")
 
     # Update active singleton
     url_classifier.model = model

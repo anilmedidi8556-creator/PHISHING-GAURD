@@ -1,14 +1,19 @@
 import os
+import math
 import time
+import json
+import logging
 import joblib
 import numpy as np
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from app.services.url_detector.extractor import extract_url_features
 from app.services.url_detector.domain_analyzer import analyze_domain
 
+logger = logging.getLogger(__name__)
 
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "ml", "artifacts")
 URL_MODEL_PATH = os.path.join(MODEL_DIR, "url_detection_model.joblib")
+URL_WEIGHTS_PATH = os.path.join(MODEL_DIR, "url_detection_model_weights.json")
 
 
 URL_FEATURE_KEYS = [
@@ -24,14 +29,18 @@ URL_FEATURE_KEYS = [
 class URLThreatClassifier:
     def __init__(self, model_path: str = URL_MODEL_PATH):
         self.model_path = model_path
+        self.weights_path = os.path.join(os.path.dirname(model_path), "url_detection_model_weights.json")
         self.model = None
         self.scaler = None
+        self.weights = None
+        self.policy_safe_mode = False
         self.algorithm = "random_forest"
         self.version = "1.0.0"
         self.loaded = False
         self._load_or_init()
 
     def _load_or_init(self):
+        # 1. First attempt standard compiled model load (scikit-learn)
         if os.path.exists(self.model_path):
             try:
                 bundle = joblib.load(self.model_path)
@@ -39,11 +48,74 @@ class URLThreatClassifier:
                 self.scaler = bundle.get("scaler")
                 self.version = bundle.get("version", "1.0.0")
                 self.algorithm = bundle.get("algorithm", "random_forest")
+                self.policy_safe_mode = False
                 self.loaded = True
+                logger.info(f"[URL ML] Loaded scikit-learn model artifact: {self.algorithm} (v{self.version})")
                 return
             except Exception as e:
-                print(f"Warning: Failed to load URL model from {self.model_path}: {e}")
+                err_msg = str(e)
+                if "Application Control policy" in err_msg or "DLL load failed" in err_msg or isinstance(e, ImportError):
+                    logger.info(
+                        "[URL ML] Windows Application Control active on compiled DLLs. Activating Policy-Safe zero-DLL engine."
+                    )
+                else:
+                    logger.warning(f"[URL ML] Scikit-learn model artifact load notice: {err_msg}")
+
+        # 2. Resilient Policy-Safe Model Loader (zero C-extension / pure Python + NumPy)
+        if os.path.exists(self.weights_path):
+            try:
+                with open(self.weights_path, "r", encoding="utf-8") as f:
+                    self.weights = json.load(f)
+                self.version = self.weights.get("version", "1.0.0-policy-safe")
+                self.algorithm = self.weights.get("algorithm", "logistic_regression")
+                self.policy_safe_mode = True
+                self.loaded = True
+                logger.info(
+                    f"[URL ML] Policy-Safe URL Threat Engine active (v{self.version}, zero DLL dependencies)."
+                )
+                return
+            except Exception as we:
+                logger.warning(f"[URL ML] Could not load policy-safe weights: {we}")
+
+        # 3. Fallback heuristic calibration if no weights or artifacts exist yet
         self.loaded = False
+
+    def _predict_policy_safe(self, feature_vals: np.ndarray) -> Tuple[float, float, List[Dict[str, Any]]]:
+        """
+        Pure Python / NumPy inference engine for URL classification.
+        Guaranteed zero-DLL dependencies, immune to Windows Application Control policy blocks.
+        """
+        mean = self.weights.get("scaler_mean", [])
+        scale = self.weights.get("scaler_scale", [])
+        coef = self.weights.get("coef", [])
+        intercept = float(self.weights.get("intercept", 0.0))
+
+        z = intercept
+        contributions = []
+
+        for i, key in enumerate(URL_FEATURE_KEYS):
+            val = float(feature_vals[i]) if i < len(feature_vals) else 0.0
+            m = mean[i] if i < len(mean) else 0.0
+            s = scale[i] if i < len(scale) and scale[i] != 0 else 1.0
+            x_scaled = (val - m) / s
+            w = coef[i] if i < len(coef) else 0.0
+            contrib = float(w * x_scaled)
+            z += contrib
+
+            contributions.append({
+                "feature": key,
+                "display_name": key.replace("_", " ").title(),
+                "value": val,
+                "contribution": round(contrib, 4),
+                "direction": "increases_risk" if contrib > 0 else "decreases_risk",
+            })
+
+        clamped_z = max(-35.0, min(35.0, z))
+        prob_malicious = 1.0 / (1.0 + math.exp(-clamped_z))
+        confidence = float(max(prob_malicious, 1.0 - prob_malicious))
+
+        contributions.sort(key=lambda x: abs(x["contribution"]), reverse=True)
+        return float(prob_malicious), confidence, contributions[:15]
 
     def predict(self, raw_url: str) -> Dict[str, Any]:
         """Classify a single URL."""
@@ -81,26 +153,32 @@ class URLThreatClassifier:
         confidence = 0.90
         feature_contributions = []
 
-        if self.loaded and self.model is not None:
-            try:
-                X_input = self.scaler.transform(vec) if self.scaler else vec
-                if hasattr(self.model, "predict_proba"):
-                    probs = self.model.predict_proba(X_input)[0]
-                    if len(probs) == 2:
-                        ml_prob_malicious = float(probs[1])
-                        confidence = float(max(probs[0], probs[1]))
+        if self.loaded:
+            if self.policy_safe_mode and self.weights:
+                ml_prob_malicious, confidence, feature_contributions = self._predict_policy_safe(vec[0])
+            elif self.model is not None:
+                try:
+                    X_input = self.scaler.transform(vec) if self.scaler else vec
+                    if hasattr(self.model, "predict_proba"):
+                        probs = self.model.predict_proba(X_input)[0]
+                        if len(probs) == 2:
+                            ml_prob_malicious = float(probs[1])
+                            confidence = float(max(probs[0], probs[1]))
+                        else:
+                            ml_prob_malicious = float(probs[0])
+                            confidence = 0.85
                     else:
-                        ml_prob_malicious = float(probs[0])
+                        pred = self.model.predict(X_input)[0]
+                        ml_prob_malicious = 0.9 if pred == 1 else 0.1
                         confidence = 0.85
-                else:
-                    pred = self.model.predict(X_input)[0]
-                    ml_prob_malicious = 0.9 if pred == 1 else 0.1
-                    confidence = 0.85
 
-                feature_contributions = self._extract_feature_contributions(vec[0], ml_prob_malicious)
-            except Exception as e:
-                print(f"Error in URL model inference: {e}")
-                ml_prob_malicious = min(1.0, heuristic_score / 100.0)
+                    feature_contributions = self._extract_feature_contributions(vec[0], ml_prob_malicious)
+                except Exception as e:
+                    logger.warning(f"Error in compiled URL model inference: {e}")
+                    if self.weights:
+                        ml_prob_malicious, confidence, feature_contributions = self._predict_policy_safe(vec[0])
+                    else:
+                        ml_prob_malicious = min(1.0, heuristic_score / 100.0)
         else:
             ml_prob_malicious = min(1.0, heuristic_score / 100.0)
             confidence = 0.80

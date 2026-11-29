@@ -31,13 +31,15 @@ from app.services.email_detector.parser import parse_email_from_fields
 from app.services.email_detector.preprocessor import preprocess_email
 from app.services.email_detector.classifier import NUMERIC_FEATURE_KEYS, EMAIL_MODEL_PATH
 
-try:
-    import torch
-    import torch.nn as nn
-    from app.services.federated.model import PhishingNet, create_model
-    TORCH_AVAILABLE = True
-except ImportError:
-    TORCH_AVAILABLE = False
+def _load_torch_components():
+    """Lazily load PyTorch and PhishingNet only when neural network evaluation is explicitly requested."""
+    try:
+        import torch
+        import torch.nn as nn
+        from app.services.federated.model import PhishingNet, create_model
+        return torch, nn, PhishingNet, True
+    except (ImportError, OSError, Exception):
+        return None, None, None, False
 
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "ml", "data")
@@ -218,15 +220,16 @@ class MLEvaluator:
         results["models"]["random_forest"]["train_duration_s"] = round(t_fit_rf, 3)
 
         # 3. Neural Network (PhishingNet)
-        if TORCH_AVAILABLE:
+        torch_mod, nn_mod, PhishingNetCls, torch_available = _load_torch_components()
+        if torch_available and torch_mod is not None:
             try:
                 t0 = time.perf_counter()
-                net = PhishingNet(input_dim=len(URL_FEATURE_KEYS))
-                criterion = nn.BCELoss()
-                optimizer = torch.optim.Adam(net.parameters(), lr=0.01)
+                net = PhishingNetCls(input_dim=len(URL_FEATURE_KEYS))
+                criterion = nn_mod.BCELoss()
+                optimizer = torch_mod.optim.Adam(net.parameters(), lr=0.01)
 
-                X_t = torch.tensor(X_train_scaled, dtype=torch.float32)
-                y_t = torch.tensor(y_train, dtype=torch.float32).unsqueeze(1)
+                X_t = torch_mod.tensor(X_train_scaled, dtype=torch_mod.float32)
+                y_t = torch_mod.tensor(y_train, dtype=torch_mod.float32).unsqueeze(1)
 
                 net.train()
                 for _ in range(50):
@@ -239,8 +242,8 @@ class MLEvaluator:
 
                 net.eval()
                 t0_inf = time.perf_counter()
-                with torch.no_grad():
-                    X_test_t = torch.tensor(X_test_scaled, dtype=torch.float32)
+                with torch_mod.no_grad():
+                    X_test_t = torch_mod.tensor(X_test_scaled, dtype=torch_mod.float32)
                     y_proba_nn = net(X_test_t).squeeze().numpy()
                     y_pred_nn = (y_proba_nn >= 0.5).astype(int)
                 lat_nn = (time.perf_counter() - t0_inf) / max(1, len(y_test)) * 1000.0

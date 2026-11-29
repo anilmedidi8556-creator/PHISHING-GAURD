@@ -10,9 +10,18 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
-import torch
-import torch.nn as nn
-from torch.utils.data import DataLoader, TensorDataset
+
+try:
+    import torch
+    import torch.nn as nn
+    from torch.utils.data import DataLoader, TensorDataset
+    TORCH_AVAILABLE = True
+except (ImportError, OSError, Exception):
+    torch = None
+    nn = None
+    DataLoader = None
+    TensorDataset = None
+    TORCH_AVAILABLE = False
 
 try:
     import flwr as fl
@@ -31,7 +40,7 @@ from app.services.federated.data_partitioner import FEDERATED_DATA_DIR
 
 logger = logging.getLogger(__name__)
 
-DEVICE = torch.device("cpu")
+DEVICE = torch.device("cpu") if torch is not None else "cpu"
 
 
 class LocalTrainer:

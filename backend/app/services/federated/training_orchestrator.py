@@ -18,8 +18,10 @@ import pandas as pd
 
 try:
     import torch
-except ImportError:
+    TORCH_AVAILABLE = True
+except (ImportError, OSError, Exception):
     torch = None  # type: ignore
+    TORCH_AVAILABLE = False
 
 try:
     import flwr as fl

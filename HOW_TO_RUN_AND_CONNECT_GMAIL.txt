@@ -1,0 +1,268 @@
+================================================================================
+           PHISHGUARD AI - COMPLETE STEP-BY-STEP RUNNING & GMAIL SETUP GUIDE
+================================================================================
+Created for: Windows Localhost Environment
+Backend:  http://localhost:8000
+Frontend: http://localhost:5174
+Database: PostgreSQL (localhost:5432)
+
+This text file contains everything you need to start the application and connect 
+your real Gmail mailbox in localhost. You can open and read this in Windows Notepad.
+
+--------------------------------------------------------------------------------
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+1. Prerequisites Checklist
+2. PostgreSQL Database Setup
+3. Backend Setup & Startup (Port 8000)
+4. Frontend Setup & Startup (Port 5174)
+5. Google Cloud Console Setup for Gmail Integration (One-Time Setup)
+6. How to Connect Gmail from the Dashboard
+7. How Automatic & Spam Sync Works
+8. Troubleshooting Common Localhost Errors
+
+================================================================================
+1. PREREQUISITES CHECKLIST
+================================================================================
+Ensure the following are installed on your Windows machine:
+- Python 3.12 (Check by running: python --version)
+- Node.js v18 or v20+ (Check by running: node -v)
+- PostgreSQL 15 or 16 running on port 5432
+- A Google/Gmail account for testing
+
+================================================================================
+2. POSTGRESQL DATABASE SETUP
+================================================================================
+PhishGuard stores user accounts, scan results, and encrypted mailbox tokens in PostgreSQL.
+
+1. Open PowerShell or pgAdmin / psql and ensure PostgreSQL service is running:
+   Start-Service postgresql*
+
+2. Verify or create the database and user (matching backend/.env):
+   Username: phishguard
+   Password: phishguard_pass
+   Database: phishguard_db
+   Port:     5432
+
+   If using psql:
+   psql -U postgres
+   CREATE USER phishguard WITH PASSWORD 'phishguard_pass';
+   CREATE DATABASE phishguard_db OWNER phishguard;
+   GRANT ALL PRIVILEGES ON DATABASE phishguard_db TO phishguard;
+   \q
+
+================================================================================
+3. BACKEND SETUP & STARTUP (PORT 8000)
+================================================================================
+1. Open a new PowerShell terminal and navigate to the project backend folder:
+   cd C:\Users\anilm\Downloads\PROJECT1\backend
+
+2. Check your backend/.env file:
+   Ensure the following settings are present:
+   DATABASE_URL=postgresql+asyncpg://phishguard:phishguard_pass@localhost:5432/phishguard_db
+   SECRET_KEY=phishguard-change-this-to-a-long-random-secret-in-production-env
+   FRONTEND_URL=http://localhost:5174
+   GOOGLE_REDIRECT_URI=http://localhost:8000/api/v1/email-accounts/gmail/callback
+   OAUTH_TOKEN_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+   EMAIL_AUTO_SCAN_ENABLED=true
+   EMAIL_SYNC_INTERVAL=60
+
+3. Run database migrations to make sure all tables exist:
+   python -m alembic upgrade head
+
+4. Start the FastAPI backend server:
+   python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+   You will see:
+   INFO:     Started server process
+   INFO:     Waiting for application startup.
+   INFO:     Application startup complete.
+   INFO:     Uvicorn running on http://0.0.0.0:8000
+
+5. Verify backend is running by opening in your browser:
+   http://localhost:8000/docs
+   (This opens the interactive Swagger API documentation)
+
+================================================================================
+4. FRONTEND SETUP & STARTUP (PORT 5174)
+================================================================================
+1. Open a second PowerShell terminal and navigate to the frontend folder:
+   cd C:\Users\anilm\Downloads\PROJECT1\frontend
+
+2. Ensure dependencies are installed:
+   npm install
+
+3. Check frontend/.env:
+   VITE_API_URL=http://localhost:8000/api/v1
+   VITE_FRONTEND_URL=http://localhost:5174
+
+4. Start the Vite React development server:
+   npm run dev
+
+   You will see:
+   VITE v5.x.x ready in ... ms
+   ➜  Local:   http://localhost:5174/
+   ➜  Network: use --host to expose
+
+5. Open your browser and go to:
+   http://localhost:5174
+
+================================================================================
+5. GOOGLE CLOUD CONSOLE SETUP FOR GMAIL (ONE-TIME SETUP)
+================================================================================
+To allow PhishGuard to read emails from Gmail via OAuth 2.0, you must have a 
+free Google Cloud Project configured:
+
+STEP 1: Open Google Cloud Console
+- Go to: https://console.cloud.google.com/
+- Sign in with your Google account.
+- Create a new project (e.g., "PhishGuard-AI").
+
+STEP 2: Enable the Gmail API
+- In the left menu, go to: "APIs & Services" > "Library".
+- Search for "Gmail API".
+- Click on "Gmail API" and click the blue "ENABLE" button.
+
+STEP 3: Configure the OAuth Consent Screen
+- In the left menu, click "OAuth consent screen".
+- Choose User Type: "External" and click "CREATE".
+- App Information:
+    App name: PhishGuard AI
+    User support email: (Select your Gmail address)
+    Developer contact email: (Enter your Gmail address)
+- Click "SAVE AND CONTINUE".
+- Scopes:
+    Click "ADD OR REMOVE SCOPES".
+    Filter and select:
+      - .../auth/gmail.readonly  (View your email messages and settings)
+      - .../auth/userinfo.email  (See your primary Google Account email address)
+      - .../auth/userinfo.profile
+    Click "UPDATE" and click "SAVE AND CONTINUE".
+- Test Users (CRITICAL STEP):
+    While your app is in "Testing" mode, Google blocks accounts not on the Test Users list.
+    Click "+ ADD USERS".
+    Type the EXACT Gmail address you want to connect.
+    Click "ADD" and then "SAVE AND CONTINUE".
+
+STEP 4: Create OAuth 2.0 Credentials
+- In the left menu, click "Credentials".
+- Click "+ CREATE CREDENTIALS" at the top and select "OAuth client ID".
+- Application type: "Web application".
+- Name: "PhishGuard Localhost Client".
+- Authorized JavaScript origins:
+    Click "+ ADD URI" and add:
+    http://localhost:5174
+    Click "+ ADD URI" and add:
+    http://localhost:8000
+- Authorized redirect URIs (EXACT MATCH REQUIRED):
+    Click "+ ADD URI" and paste:
+    http://localhost:8000/api/v1/email-accounts/gmail/callback
+- Click "CREATE".
+- A popup displays your "Client ID" and "Client Secret".
+
+STEP 5: Put Keys into backend/.env
+- Open C:\Users\anilm\Downloads\PROJECT1\backend\.env in Notepad.
+- Update lines 20-22:
+    GOOGLE_CLIENT_ID=your_client_id_here.apps.googleusercontent.com
+    GOOGLE_CLIENT_SECRET=your_client_secret_here
+    GOOGLE_REDIRECT_URI=http://localhost:8000/api/v1/email-accounts/gmail/callback
+- Save the file.
+- If your backend server was already running, restart it to reload the new keys.
+
+================================================================================
+6. HOW TO CONNECT GMAIL FROM THE DASHBOARD
+================================================================================
+Now that both Backend and Frontend are running:
+
+1. Open your web browser and navigate to:
+   http://localhost:5174
+
+2. Login or Register:
+   - If you already have an account, enter your credentials and sign in.
+   - If registering a new user, fill in your details and enter the OTP sent to your email.
+
+3. Navigate to Mailbox Integration:
+   - In the left navigation sidebar, click on "Integrations" (or "Mailbox Integrations").
+   - You can also navigate directly to: http://localhost:5174/integrations
+
+4. Click the "Connect Gmail" Button:
+   - In the Google Workspace / Gmail card, click the blue "Connect Gmail" button.
+
+5. Authenticate with Google:
+   - A Google Account selection screen opens.
+   - Select your Gmail account (must be added as a Test User in Google Cloud Console).
+   - If Google shows "Google hasn't verified this app" (standard for development apps):
+       Click "Advanced" (bottom left).
+       Click "Go to PhishGuard AI (unsafe)".
+   - Check the box to grant permission: "View your email messages and settings".
+   - Click "Continue".
+
+6. Automatic Callback & Dashboard Return:
+   - Google redirects to http://localhost:8000/api/v1/email-accounts/gmail/callback.
+   - The backend validates the authorization code, stores the encrypted OAuth tokens, 
+     and redirects you back to:
+     http://localhost:5174/integrations?status=success&provider=gmail&email=...
+   - You will see a green "Connected" badge with your Gmail address!
+
+================================================================================
+7. HOW AUTOMATIC & SPAM SYNC WORKS
+================================================================================
+1. Initial Sync:
+   - Immediately upon connection, PhishGuard automatically fetches the latest emails 
+     from both your INBOX and your SPAM folder.
+   - Each email is analyzed for phishing indicators, deceptive links, and attachments.
+
+2. Manual Sync:
+   - You can click the "Sync Now" button on the connected account card at any time to 
+     instantly fetch new emails.
+
+3. Background Automatic Sync:
+   - Every 60 seconds (configured via EMAIL_SYNC_INTERVAL=60 in backend/.env), 
+     the background worker polls Gmail for any new or unread incoming messages and 
+     analyzes them automatically.
+
+4. Viewing Results:
+   - Navigate to the "Dashboard" (http://localhost:5174/dashboard) or "Email Scanner" tab.
+   - Live counters for:
+       * Emails Scanned
+       * URLs Analyzed
+       * Attachments Inspected
+       * Threats Flagged
+     will immediately reflect the emails retrieved from your mailbox.
+   - Click on any email to view threat scores, highlighted keywords, and risk explanations.
+
+================================================================================
+8. TROUBLESHOOTING COMMON LOCALHOST ERRORS
+================================================================================
+Q1: "Site can't be reached" or "localhost refused to connect" when clicking Connect Gmail
+Cause: The backend is either not running, or running on a port other than 8000.
+Fix:   Check that PowerShell terminal running uvicorn is active on http://0.0.0.0:8000.
+
+Q2: Google shows "Error 400: redirect_uri_mismatch"
+Cause: The redirect URI in Google Cloud Console does not match backend/.env.
+Fix:   In Google Cloud Console > Credentials > your Client ID, ensure Authorized Redirect URIs
+       has EXACTLY:
+       http://localhost:8000/api/v1/email-accounts/gmail/callback
+       (Notice: http not https, port 8000, no trailing slash).
+
+Q3: Google shows "Access blocked: PhishGuard AI has not completed the Google verification process" / Error 403
+Cause: The Google Cloud project is in "Testing" mode and your email is not in the Test Users list.
+Fix:   In Google Cloud Console > OAuth consent screen > "Test users" tab > Click "+ ADD USERS",
+       type your Gmail address, and click SAVE.
+
+Q4: "Mailbox Sync Worker could not connect to database"
+Cause: PostgreSQL is not running on localhost:5432.
+Fix:   Run "Start-Service postgresql*" in an Administrator PowerShell window.
+
+Q5: "DLL load failed while importing _radius_neighbors: An Application Control policy has blocked this file"
+Cause: Windows Smart App Control blocked compiled Cython DLLs.
+Fix:   PhishGuard now has a built-in Policy-Safe zero-DLL engine. The server starts cleanly
+       and runs full machine-learning inference automatically without needing any changes.
+
+================================================================================
+Summary of URLs:
+- Frontend Dashboard:    http://localhost:5174/dashboard
+- Mailbox Integrations:  http://localhost:5174/integrations
+- Backend API Docs:      http://localhost:8000/docs
+- Gmail OAuth Callback:  http://localhost:8000/api/v1/email-accounts/gmail/callback
+================================================================================

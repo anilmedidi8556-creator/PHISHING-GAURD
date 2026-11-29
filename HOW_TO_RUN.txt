@@ -1,0 +1,33 @@
+================================================================================
+           PHISHGUARD AI - COMPLETE STEP-BY-STEP RUNNING & GMAIL SETUP GUIDE
+================================================================================
+Created for: Windows Localhost Environment
+Backend:  http://localhost:8000
+Frontend: http://localhost:5174
+Database: PostgreSQL (localhost:5432)
+
+Please refer to HOW_TO_RUN_AND_CONNECT_GMAIL.txt for the comprehensive guide.
+
+QUICK START:
+------------
+1. START DATABASE:
+   Ensure PostgreSQL is running on port 5432 (database: phishguard_db)
+
+2. START BACKEND:
+   cd C:\Users\anilm\Downloads\PROJECT1\backend
+   python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+3. START FRONTEND:
+   cd C:\Users\anilm\Downloads\PROJECT1\frontend
+   npm run dev
+   (Open browser at http://localhost:5174)
+
+4. CONNECT GMAIL:
+   - Go to http://localhost:5174/integrations
+   - Click "Connect Gmail"
+   - Select your Google account and grant permissions
+   - Automated initial and background sync begins immediately!
+
+For full Google Cloud Console OAuth setup, test users, and troubleshooting,
+read the full guide in HOW_TO_RUN_AND_CONNECT_GMAIL.txt.
+================================================================================

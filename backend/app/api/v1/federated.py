@@ -23,11 +23,30 @@ from app.models.federated import (
     FederatedSecurityEvent,
     FederatedClient,
 )
-from app.services.federated.training_orchestrator import orchestrator
 from app.services.federated.data_partitioner import ORG_NAMES
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/federated", tags=["Federated Learning"])
+
+# Lazy-loaded singleton to keep server startup memory well below 512MB on Render Free
+_orchestrator = None
+
+
+def get_orchestrator():
+    """Lazily load Flower and PyTorch training orchestrator only when needed."""
+    global _orchestrator
+    if _orchestrator is None:
+        from app.services.federated.training_orchestrator import orchestrator as orch
+        _orchestrator = orch
+    return _orchestrator
+
+
+def is_orchestrator_training() -> bool:
+    """Check training state without importing heavy Flower/PyTorch packages if idle."""
+    global _orchestrator
+    if _orchestrator is None:
+        return False
+    return bool(_orchestrator.is_training)
 
 
 # ── Pydantic Schemas ──────────────────────────────────────────────────────────
@@ -129,7 +148,7 @@ async def _run_training_background(config: TrainingRequest, db_url: str):
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with session_factory() as session:
         try:
-            await orchestrator.run_training(
+            await get_orchestrator().run_training(
                 db=session,
                 strategy=config.strategy,
                 num_rounds=config.num_rounds,
@@ -156,7 +175,7 @@ async def partition_datasets(
 ):
     """Partition datasets into IID or non-IID splits for three organisations."""
     try:
-        result = await orchestrator.partition_data(
+        result = await get_orchestrator().partition_data(
             method=req.method, seed=req.seed, skew_factor=req.skew_factor
         )
         return result
@@ -172,11 +191,11 @@ async def start_training(
     db: AsyncSession = Depends(get_db),
 ):
     """Start a federated training job. Runs in background."""
-    if orchestrator.is_training:
+    if is_orchestrator_training():
         raise HTTPException(status_code=409, detail="A training job is already running")
 
     try:
-        result = await orchestrator.run_training(
+        result = await get_orchestrator().run_training(
             db=db,
             strategy=req.strategy,
             num_rounds=req.num_rounds,
@@ -205,16 +224,16 @@ async def start_training(
 @router.post("/train/stop")
 async def stop_training(payload: dict = Depends(get_current_user_payload)):
     """Request graceful stop of the current training job."""
-    if not orchestrator.is_training:
+    if not is_orchestrator_training():
         raise HTTPException(status_code=404, detail="No training job is running")
-    orchestrator.request_stop()
+    get_orchestrator().request_stop()
     return {"message": "Stop requested. Training will stop after current round."}
 
 
 @router.get("/training/status")
 async def training_status(payload: dict = Depends(get_current_user_payload)):
     """Get current training status."""
-    return {"is_training": orchestrator.is_training}
+    return {"is_training": is_orchestrator_training()}
 
 
 @router.get("/jobs")
@@ -551,7 +570,7 @@ async def federated_overview(
         "total_rounds": total_rounds,
         "total_models": total_models,
         "security_events_count": security_count,
-        "is_training": orchestrator.is_training,
+        "is_training": is_orchestrator_training(),
         "organisations": ORG_NAMES,
         "deployed_model": {
             "id": deployed.id,
