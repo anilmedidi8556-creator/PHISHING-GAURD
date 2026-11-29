@@ -132,7 +132,7 @@ export const RegisterPage: React.FC = () => {
       } else if (err.code === 'ECONNABORTED' || (err.message && err.message.includes('timeout'))) {
         msg = 'Connection timed out while sending verification email. Please check your network and try again.';
       } else if (!err.response && (err.message === 'Network Error' || err.message?.includes('Network'))) {
-        msg = 'Unable to connect to PhishGuard backend API. Ensure Docker backend service is running on port 8000.';
+        msg = 'Unable to connect to PhishGuard backend API. Please verify the backend server is running and CORS is permitted.';
       } else if (err.message) {
         msg = err.message;
       } else {
